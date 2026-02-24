@@ -1,0 +1,141 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local player = Players.LocalPlayer
+
+-- --- 1. GUI SETUP ---
+local screenGui = Instance.new("ScreenGui", player:WaitForChild("PlayerGui"))
+screenGui.Name = "ModMenu"
+
+local frame = Instance.new("Frame", screenGui)
+frame.Size = UDim2.new(0, 220, 0, 450)
+frame.Position = UDim2.new(0.05, 0, 0.2, 0)
+frame.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+frame.Visible = false
+frame.Active = true
+frame.Draggable = true
+
+local toggleBtn = Instance.new("TextButton", screenGui)
+toggleBtn.Size = UDim2.new(0, 100, 0, 40)
+toggleBtn.Position = UDim2.new(0, 10, 0, 10)
+toggleBtn.Text = "MOD MENU"
+toggleBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+toggleBtn.TextColor3 = Color3.new(1, 1, 1)
+
+toggleBtn.MouseButton1Click:Connect(function() frame.Visible = not frame.Visible end)
+
+-- --- 2. SETTINGS & TOGGLES ---
+local toggles = {AutoFarm = false, Fly = false, InfJump = false, ESP = false, WallTP = false}
+local flySpeed = 50
+
+local function createBtn(text, yPos, toggleKey)
+    local btn = Instance.new("TextButton", frame)
+    btn.Size = UDim2.new(0.9, 0, 0, 35)
+    btn.Position = UDim2.new(0.05, 0, 0, yPos)
+    btn.Text = text .. ": OFF"
+    btn.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+    btn.TextColor3 = Color3.new(1, 1, 1)
+    
+    btn.MouseButton1Click:Connect(function()
+        toggles[toggleKey] = not toggles[toggleKey]
+        btn.Text = text .. ": " .. (toggles[toggleKey] and "ON" or "OFF")
+        btn.BackgroundColor3 = toggles[toggleKey] and Color3.fromRGB(0, 170, 100) or Color3.fromRGB(60, 60, 60)
+    end)
+end
+
+createBtn("Auto-Farm Coins", 40, "AutoFarm")
+createBtn("Fly Mode", 85, "Fly")
+createBtn("Infinite Jump", 130, "InfJump")
+createBtn("Player ESP", 175, "ESP")
+createBtn("Wall Phase-Climb", 220, "WallTP")
+
+-- Speed Input for Fly
+local speedLabel = Instance.new("TextLabel", frame)
+speedLabel.Size = UDim2.new(1, 0, 0, 20)
+speedLabel.Position = UDim2.new(0, 0, 0, 380)
+speedLabel.Text = "Fly Speed:"
+speedLabel.TextColor3 = Color3.new(1, 1, 1)
+speedLabel.BackgroundTransparency = 1
+
+local speedInput = Instance.new("TextBox", frame)
+speedInput.Size = UDim2.new(0.8, 0, 0, 30)
+speedInput.Position = UDim2.new(0.1, 0, 0, 405)
+speedInput.Text = "50"
+speedInput.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+speedInput.TextColor3 = Color3.new(1, 1, 1)
+speedInput.FocusLost:Connect(function() flySpeed = tonumber(speedInput.Text) or 50 end)
+
+-- --- 3. CORE LOGIC ---
+
+-- FLY SYSTEM
+local bv = Instance.new("BodyVelocity")
+local bg = Instance.new("BodyGyro")
+bv.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+bg.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
+
+RunService.RenderStepped:Connect(function()
+    local char = player.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp or not toggles.Fly then 
+        bv.Parent = nil; bg.Parent = nil
+        return 
+    end
+    
+    bv.Parent = hrp; bg.Parent = hrp
+    bg.CFrame = workspace.CurrentCamera.CFrame
+    local dir = Vector3.new(0,0,0)
+    if UserInputService:IsKeyDown(Enum.KeyCode.W) then dir += workspace.CurrentCamera.CFrame.LookVector end
+    if UserInputService:IsKeyDown(Enum.KeyCode.S) then dir -= workspace.CurrentCamera.CFrame.LookVector end
+    if UserInputService:IsKeyDown(Enum.KeyCode.A) then dir -= workspace.CurrentCamera.CFrame.RightVector end
+    if UserInputService:IsKeyDown(Enum.KeyCode.D) then dir += workspace.CurrentCamera.CFrame.RightVector end
+    bv.Velocity = dir * flySpeed
+end)
+
+-- WALL PHASE-CLIMB (TP Through obstacles)
+RunService.RenderStepped:Connect(function()
+    local char = player.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp or not toggles.WallTP then return end
+    
+    local ray = Ray.new(hrp.Position, hrp.CFrame.LookVector * 2.5)
+    local hit = workspace:FindPartOnRay(ray, char)
+    if hit then
+        -- Blink slightly up and forward to bypass collisions
+        hrp.CFrame = hrp.CFrame * CFrame.new(0, 2.2, -1.2)
+    end
+end)
+
+-- AUTO-FARM COINS
+task.spawn(function()
+    while task.wait(0.1) do
+        if toggles.AutoFarm then
+            local folder = workspace:FindFirstChild("World") and workspace.World:FindFirstChild("Coins")
+            if folder then
+                for _, coin in pairs(folder:GetChildren()) do
+                    if not toggles.AutoFarm then break end
+                    local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+                    if hrp and coin:IsA("BasePart") then
+                        hrp.CFrame = coin.CFrame
+                        task.wait(0.3) -- Collection delay
+                    end
+                end
+            end
+        end
+    end
+end)
+
+-- INF JUMP & ESP
+UserInputService.JumpRequest:Connect(function()
+    if toggles.InfJump then player.Character:FindFirstChildOfClass("Humanoid"):ChangeState(3) end
+end)
+
+RunService.Heartbeat:Connect(function()
+    for _, p in pairs(Players:GetPlayers()) do
+        if p ~= player and p.Character then
+            local h = p.Character:FindFirstChild("Highlight")
+            if toggles.ESP then
+                if not h then Instance.new("Highlight", p.Character) end
+            elseif h then h:Destroy() end
+        end
+    end
+end)
